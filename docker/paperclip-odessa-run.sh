@@ -31,11 +31,45 @@ reconcile_control_plane() {
 reconcile_control_plane &
 reconciler_pid=$!
 
+supervise_lifecycle_health() {
+  # Docker records an unhealthy container but does not restart it. Give the
+  # intake a full startup window, then turn three consecutive failed/stale
+  # health samples into a server exit only when no agent work can be lost.
+  sleep 90
+  failures=0
+  while kill -0 "$server_pid" 2>/dev/null; do
+    if /opt/paperclip-watcher/paperclip-healthcheck.sh >/dev/null 2>&1; then
+      failures=0
+    else
+      failures=$((failures + 1))
+      if [ "$failures" -ge 3 ]; then
+        if ! node /opt/paperclip-watcher/paperclip-restart-safety.mjs; then
+          printf '%s\n' \
+            "KSNVQA lifecycle health is stale, but live-run safety is not proven; restart deferred" \
+            >&2
+          sleep 30
+          continue
+        fi
+        printf '%s\n' \
+          "KSNVQA lifecycle health failed three consecutive checks and no live runs remain; restarting Paperclip" \
+          >&2
+        kill -TERM "$server_pid" 2>/dev/null || true
+        return
+      fi
+    fi
+    sleep 30
+  done
+}
+
+supervise_lifecycle_health &
+health_supervisor_pid=$!
+
 stop_children() {
-  kill -TERM "$server_pid" "$proxy_pid" "$reconciler_pid" 2>/dev/null || true
+  kill -TERM "$server_pid" "$proxy_pid" "$reconciler_pid" "$health_supervisor_pid" 2>/dev/null || true
   wait "$server_pid" 2>/dev/null || true
   wait "$proxy_pid" 2>/dev/null || true
   wait "$reconciler_pid" 2>/dev/null || true
+  wait "$health_supervisor_pid" 2>/dev/null || true
 }
 
 trap 'stop_children; exit 143' HUP INT TERM
