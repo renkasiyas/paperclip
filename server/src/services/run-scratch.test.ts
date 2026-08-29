@@ -44,6 +44,26 @@ describe("heartbeat run scratch cleanup", () => {
     await expect(fs.stat(scratch.dir)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("removes an audited run-owned tree whose directories are read-only", async () => {
+    const scratch = await trackScratch(await prepareHeartbeatRunScratch({
+      companyId: "company-1",
+      agentId: "agent-1",
+      runId: "run-read-only",
+      issueIdentifier: "PAP-13072",
+    }));
+    const toolchainDir = path.join(scratch.dir, "android-sdk-shadow", "ndk", "29.0");
+    await fs.mkdir(toolchainDir, { recursive: true });
+    await fs.writeFile(path.join(toolchainDir, "source.properties"), "Pkg.Revision=29.0\n");
+    await fs.chmod(toolchainDir, 0o500);
+    await fs.chmod(path.dirname(toolchainDir), 0o500);
+    await fs.chmod(path.dirname(path.dirname(toolchainDir)), 0o500);
+
+    const result = await cleanupHeartbeatRunScratch({ scratch });
+
+    expect(result).toEqual({ removed: true, dir: scratch.dir });
+    await expect(fs.stat(scratch.dir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("preserves paperclip-named directories without the ownership marker", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "paperclip-run-unmarked-"));
     cleanupDirs.add(dir);

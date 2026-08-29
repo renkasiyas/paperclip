@@ -77,6 +77,16 @@ async function readMarker(markerPath: string): Promise<HeartbeatRunScratchMetada
   }
 }
 
+async function makeDirectoryTreeRemovable(dir: string): Promise<void> {
+  await fs.chmod(dir, 0o700);
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      await makeDirectoryTreeRemovable(path.join(dir, entry.name));
+    }
+  }
+}
+
 export async function prepareHeartbeatRunScratch(input: {
   companyId: string;
   agentId: string;
@@ -152,6 +162,10 @@ export async function cleanupHeartbeatRunScratch(input: {
     return { removed: false, dir, reason: "process_group_alive" };
   }
 
+  // A run may deliberately make an audited toolchain tree read-only so package
+  // managers cannot mutate it. Restore write permission only on real
+  // directories inside the validated run-owned root; never follow symlinks.
+  await makeDirectoryTreeRemovable(dir);
   await fs.rm(dir, { recursive: true, force: true });
   return { removed: true, dir };
 }
