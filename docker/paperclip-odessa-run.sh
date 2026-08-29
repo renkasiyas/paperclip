@@ -5,6 +5,13 @@ mkdir -p /tmp/paperclip-android-device-lock
 chown 501:20 /tmp/paperclip-android-device-lock
 chmod 0770 /tmp/paperclip-android-device-lock
 
+# The Odessa QA runtime shares one bounded Docker VM with native Android build
+# tooling. Serializing company heartbeat execution keeps timer/retry admission
+# from OOM-killing a live release build; queued work resumes when the active run
+# reaches a terminal state.
+: "${PAPERCLIP_MAX_CONCURRENT_HEARTBEAT_RUNS_PER_COMPANY:=1}"
+export PAPERCLIP_MAX_CONCURRENT_HEARTBEAT_RUNS_PER_COMPANY
+
 node --import ./server/node_modules/tsx/dist/loader.mjs server/dist/index.js &
 server_pid=$!
 socat \
